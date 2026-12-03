@@ -216,23 +216,23 @@ end
 # The abstract element type deliberately prevents inference from visiting every
 # generated rule. The wrapper crosses world age once via invokelatest(core, ...);
 # the selected rule and its typed batch loop then use ordinary calls.
-struct OutputRuleDispatch
+struct RuleDispatch
     rules::Vector{Any}
 end
 
-function (dispatch::OutputRuleDispatch)(rule, children, input)
+function (dispatch::RuleDispatch)(rule, children, input)
     # Preserve scalar failure propagation, including before rule validation.
     any(isnothing, children) && return nothing
     checkbounds(Bool, dispatch.rules, rule) || error("No matching rule index: ", rule)
     return dispatch.rules[rule](rule, children, input)
 end
 
-function (dispatch::OutputRuleDispatch)(rule, children, inputs::AbstractVector)
+function (dispatch::RuleDispatch)(rule, children, inputs::AbstractVector)
     checkbounds(Bool, dispatch.rules, rule) || error("No matching rule index: ", rule)
     return dispatch.rules[rule](rule, children, inputs)
 end
 
-struct GeneratedOutputInterpreter{F}
+struct GeneratedRuleInterpreter{F}
     core::F
     arg_rules::Vector{Bool}
 end
@@ -253,7 +253,7 @@ function (gi::GeneratedInterpreter)(prog::HerbCore.AbstractRuleNode,
     return Base.invokelatest(gi.core, prog, input)
 end
 
-function (gi::GeneratedOutputInterpreter)(rule::Int,
+function (gi::GeneratedRuleInterpreter)(rule::Int,
                                    children_outputs,
                                    input::AbstractDict{Symbol})
     return Base.invokelatest(gi.core, rule, children_outputs, input)
@@ -265,7 +265,7 @@ function (gi::GeneratedInterpreter)(prog::HerbCore.AbstractRuleNode,
     return [Base.invokelatest(gi.core, prog, input) for input in inputs]
 end
 
-function (gi::GeneratedOutputInterpreter)(rule::Int,
+function (gi::GeneratedRuleInterpreter)(rule::Int,
                                    children_outputs,
                                    inputs::AbstractVector{<:AbstractDict{Symbol}})
     isempty(inputs) && return Any[]
@@ -282,7 +282,7 @@ function (gi::GeneratedInterpreter)(prog::HerbCore.AbstractRuleNode,
     return gi(prog, ex.in)
 end
 
-function (gi::GeneratedOutputInterpreter)(rule::Int,
+function (gi::GeneratedRuleInterpreter)(rule::Int,
                                    children_outputs,
                                    ex::HerbSpecification.IOExample)
     return gi(rule, children_outputs, ex.in)
@@ -294,7 +294,7 @@ function (gi::GeneratedInterpreter)(prog::HerbCore.AbstractRuleNode,
     return [gi(prog, ex) for ex in exs]
 end
 
-function (gi::GeneratedOutputInterpreter)(rule::Int,
+function (gi::GeneratedRuleInterpreter)(rule::Int,
                                    children_outputs,
                                    exs::AbstractVector{<:HerbSpecification.IOExample})
     isempty(exs) && return Any[]
@@ -371,10 +371,11 @@ function make_interpreter(grammar::AbstractGrammar;
 end
 
 """
-    make_output_interpreter(grammar; input_symbols=nothing,
+    make_rule_interpreter(grammar; input_symbols=nothing,
                             target_module=HerbInterpret, cache_module=HerbInterpret)
 
-Generate an interpreter for a rule and its already evaluated children.
+Generate an interpreter that evaluates one grammar rule at a time using its
+already evaluated children.
 For a single dictionary or `IOExample`, children are scalar values. For a
 vector of dictionaries or examples, each child is a vector of values aligned
 with the examples. Batch evaluation dispatches on the rule once and reads
@@ -392,7 +393,7 @@ value types compile only the selected rule rather than the complete grammar.
 The returned interpreter can be shared across problems/trials with the same
 unchanged grammar and module context; it contains no per-problem output cache.
 """
-function make_output_interpreter(grammar::AbstractGrammar;
+function make_rule_interpreter(grammar::AbstractGrammar;
     input_symbols::Union{Nothing,AbstractVector{Symbol}} = nothing,
     target_module::Module = @__MODULE__,
     cache_module::Module = HerbInterpret
@@ -404,7 +405,7 @@ function make_output_interpreter(grammar::AbstractGrammar;
     # number must not make the compiler infer every branch of the grammar.
     rules = Any[]
     for i in eachindex(scalar)
-        name = gensym(:herb_output_rule)
+        name = gensym(:herb_rule)
         definition = quote
             function $name(r, c, input)
                 any(isnothing, c) && return nothing
@@ -423,8 +424,12 @@ function make_output_interpreter(grammar::AbstractGrammar;
 
     input_set = input_symbols === nothing ? nothing : Set(input_symbols)
     arg_rules = [_contains_input_tag(rule, input_set) for rule in grammar.rules]
-    return GeneratedOutputInterpreter(OutputRuleDispatch(rules), arg_rules)
+    return GeneratedRuleInterpreter(RuleDispatch(rules), arg_rules)
 end
+
+# Keep the former names available to existing callers.
+const make_output_interpreter = make_rule_interpreter
+const GeneratedOutputInterpreter = GeneratedRuleInterpreter
 
 
 """

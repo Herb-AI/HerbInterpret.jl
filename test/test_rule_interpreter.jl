@@ -15,15 +15,16 @@ module OutputTestDSL
 end
 
 function build_output_and_call(g, inputs)
-    interp = HerbInterpret.make_output_interpreter(g; target_module=OutputTestDSL,
+    interp = HerbInterpret.make_rule_interpreter(g; target_module=OutputTestDSL,
         cache_module=OutputTestDSL)
     interp(3, [Any[1, nothing, 3], Any[2, 4, 5]], inputs)
 end
 
-@testset "Output interpreter and nothing propagation" begin
+@testset "Rule interpreter and nothing propagation" begin
+    @test HerbInterpret.make_output_interpreter === HerbInterpret.make_rule_interpreter
     g = OutputTestDSL.g
     tree = make_interpreter(g; target_module=OutputTestDSL)
-    output = HerbInterpret.make_output_interpreter(g; target_module=OutputTestDSL,
+    output = HerbInterpret.make_rule_interpreter(g; target_module=OutputTestDSL,
         cache_module=OutputTestDSL)
     inputs = [Dict{Symbol,Any}(:_arg_1 => x) for x in (2, -1, 4)]
     examples = [IOExample(input, nothing) for input in inputs]
@@ -88,7 +89,7 @@ end
 end
 
 @testset "Typed output storage" begin
-    output = HerbInterpret.make_output_interpreter(OutputTestDSL.g;
+    output = HerbInterpret.make_rule_interpreter(OutputTestDSL.g;
         target_module=OutputTestDSL)
     inputs = [Dict{Symbol,Any}(:_arg_1=>x) for x in (2, -1, 4)]
     examples = [IOExample(input, nothing) for input in inputs]
@@ -134,7 +135,7 @@ end
 
 @testset "Rule-local compilation and higher-order reuse" begin
     g = HigherOrderOutputDSL.grammar
-    output = HerbInterpret.make_output_interpreter(g; target_module=HigherOrderOutputDSL)
+    output = HerbInterpret.make_rule_interpreter(g; target_module=HigherOrderOutputDSL)
     tree = make_interpreter(g; target_module=HigherOrderOutputDSL)
     program = @rulenode(4{3{2},1})
     for values in ((1, 2, 3), (10, -3, 0))
